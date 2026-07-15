@@ -71,10 +71,6 @@ TITLE_SYSTEM_PROMPT = (
 # 로깅
 # ──────────────────────────────────────────────
 def setup_logging() -> logging.Logger:
-    log_dir = PROJECT_ROOT / "logs"
-    log_dir.mkdir(exist_ok=True)
-    log_file = log_dir / f"multiusers_{datetime.now().strftime('%Y%m%d')}.log"
-
     logger = logging.getLogger("multiusers")
     logger.setLevel(logging.WARNING)
     logger.handlers.clear()
@@ -83,10 +79,33 @@ def setup_logging() -> logging.Logger:
         "%(asctime)s [%(levelname)s] %(name)s - %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
     )
-    file_handler = logging.FileHandler(log_file, encoding="utf-8")
-    file_handler.setLevel(logging.WARNING)
-    file_handler.setFormatter(formatter)
-    logger.addHandler(file_handler)
+
+    # Streamlit Cloud 등 read-only 환경에서는 파일 로그 생성이 불가할 수 있음
+    log_candidates = [
+        PROJECT_ROOT / "logs",
+        Path(tempfile.gettempdir()) / "ktana_logs",
+    ]
+    file_handler: logging.Handler | None = None
+    for log_dir in log_candidates:
+        try:
+            log_dir.mkdir(parents=True, exist_ok=True)
+            log_file = log_dir / f"multiusers_{datetime.now().strftime('%Y%m%d')}.log"
+            candidate = logging.FileHandler(log_file, encoding="utf-8")
+            candidate.setLevel(logging.WARNING)
+            candidate.setFormatter(formatter)
+            file_handler = candidate
+            break
+        except OSError:
+            continue
+
+    if file_handler is not None:
+        logger.addHandler(file_handler)
+    else:
+        stream_handler = logging.StreamHandler()
+        stream_handler.setLevel(logging.WARNING)
+        stream_handler.setFormatter(formatter)
+        logger.addHandler(stream_handler)
+
     logger.propagate = False
 
     for noisy in ("httpx", "httpcore", "urllib3", "openai", "langchain", "supabase"):
